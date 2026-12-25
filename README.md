@@ -1,6 +1,6 @@
 # Contratiempo
 
-Juego de palabras por equipos para dos celulares. Un equipo describe cinco palabras contra el reloj y los puntos se suman solos en los dos teléfonos.
+Juego de palabras por equipos para 2 a 4 equipos, con un celular cada uno. Un equipo describe cinco palabras contra el reloj y los puntos se suman solos en todos los teléfonos.
 
 ## Publicar en GitHub Pages
 
@@ -13,7 +13,8 @@ Juego de palabras por equipos para dos celulares. Un equipo describe cinco palab
 
 1. Un equipo abre la página y toca **Crear sala**.
 2. Comparte el enlace o el código de 6 letras y números. Cada partida genera uno nuevo.
-3. El otro equipo toca **Entrar a la sala** desde su celular.
+3. Los otros equipos (hasta 4 en total) tocan **Entrar a la sala** y después **Jugar como equipo**.
+4. Los compañeros también pueden entrar y elegir su equipo para ver el cronómetro, sin las palabras cuando les toca.
 
 En Chrome para Android, *Agregar a la pantalla principal* la instala como app.
 El tablero para imprimir está en `tablero.pdf` y es opcional: la app también lleva las posiciones.

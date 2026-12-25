@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><title>Contratiempo</title>
-<meta name="description" content="Juego de palabras por equipos: describí cinco palabras contra el reloj, con un celular por equipo.">
+<meta name="description" content="Juego de palabras por equipos: describí cinco palabras contra el reloj, de 2 a 4 equipos con un celular cada uno.">
 <meta name="viewport" content="width=device-width,initial-scale=1"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icono-192.png"><meta name="theme-color" content="#17171c">
 <style>
 :root{color-scheme:light;--sun:#ffe14d;--ink:#17171c;--deep:#17171c;--paper:#fff;--soft:#ededf0}
@@ -33,11 +33,12 @@ details li{margin:6px 0}details ol,details ul{padding-left:20px;margin:8px 0 0}
 .net{font-size:14px;display:flex;gap:8px;align-items:center;justify-content:space-between}.net b{letter-spacing:.06em}
 .code{font-size:58px;text-align:center;line-height:1.1;letter-spacing:.08em}
 .err{background:#fff;color:#a3200d;border-radius:12px;padding:10px 14px;font-weight:700}.w:disabled,.w[disabled]{opacity:1;cursor:default}
+.solo{font-size:min(56vw,280px)!important}.team{display:flex;align-items:center;gap:10px;min-height:44px}.team b{flex:1}.team i{flex:none;width:22px;height:22px;border-radius:50%}.team button{min-height:44px;font-size:16px}
 svg.logo{width:100%;display:block}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style></head><body><main id="app"></main>
 <script src="mqtt.min.js"></script>
 <script src="peerjs.min.js"></script>
-<script src="datos.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="datos.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body></html>
