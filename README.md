@@ -12,7 +12,7 @@ Juego de palabras por equipos para dos celulares. Un equipo describe cinco palab
 ## Jugar
 
 1. Un equipo abre la página y toca **Crear sala**.
-2. Comparte el enlace o el código.
+2. Comparte el enlace o el código de 6 letras y números. Cada partida genera uno nuevo.
 3. El otro equipo toca **Entrar a la sala** desde su celular.
 
 En Chrome para Android, *Agregar a la pantalla principal* la instala como app.
@@ -32,7 +32,7 @@ En `datos.js` las palabras van separadas por `|`.
 
 ## Conexión entre celulares
 
-GitHub Pages no tiene servidor propio, así que los celulares se comunican por servidores MQTT públicos y gratuitos (EMQX, HiveMQ, Mosquitto). No piden cuenta, pero no garantizan disponibilidad ni privacidad: por ahí pasan los nombres de los equipos y la partida. No usar datos personales como nombre.
+GitHub Pages no tiene servidor propio, así que los celulares se comunican por servidores MQTT públicos y gratuitos (EMQX, HiveMQ, Eclipse, Mosquitto), todos a la vez. No piden cuenta, pero no garantizan disponibilidad ni privacidad: por ahí pasan los nombres de los equipos y la partida. No usar datos personales como nombre.
 Para usar un servidor propio, cambiar la lista `BROKERS` en `app.js`.
 
 ## Créditos

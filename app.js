@@ -1,8 +1,10 @@
 // Contratiempo: juego por equipos en dos celulares.
 // El estado de la partida (S) viaja completo en cada cambio; gana la revisión (rev) más alta.
 {
-const BROKERS=window.BROKERS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'];
-const RAIZ='contratiempo/v1/', KEY='contratiempo1', ABC='ABCDEFGHJKLMNPQRSTUVWXYZ';
+const BROKERS=window.BROKERS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://mqtt.eclipseprojects.io:443/mqtt','wss://test.mosquitto.org:8081/mqtt'];
+const RAIZ='contratiempo/v1/', KEY='contratiempo1', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sin 0, O, 1, I ni L, que se confunden
+const valido=c=>c.length===6&&[...c].every(x=>ABC.includes(x));
+function codigo(){for(;;){const c=Array.from(crypto.getRandomValues(new Uint32Array(6)),n=>ABC[n%ABC.length]).join('');if(/[A-Z]/.test(c)&&/[0-9]/.test(c))return c}}
 const $=s=>document.querySelector(s), app=$('#app');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const azar=a=>a[Math.floor(Math.random()*a.length)];
@@ -10,19 +12,26 @@ const mezclar=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math
 const COL=['#35c2f0','#ff86ab'], FONDO='#17171c';
 // L: datos de este celular. S: partida compartida.
 let L={v:'menu',id:Math.random().toString(36).slice(2,10),mi:null,cod:'',nombre:'',seg:30,meta:40}, S=null;
-let cli=null, red='sin conexión', desfase=0, err='', tick=null, lock=null, ac=null, espera=null;
+let clis=[], ultimo=0, red='sin conexión', desfase=0, err='', tick=null, lock=null, ac=null, espera=null;
 try{const g=JSON.parse(localStorage.getItem(KEY)||'{}');L={...L,...g.L};S=g.S||null}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({L,S}))}catch(e){}};
 const local=()=>!L.cod, puedo=()=>local()||L.mi===S.turno;
 
 // ---------- red ----------
-function publicar(){if(cli&&!local())cli.publish(RAIZ+L.cod,JSON.stringify({...S,ahora:Date.now()}),{qos:1,retain:true})}
+// Los dos celulares usan todos los servidores a la vez: alcanza con que compartan uno.
+const enLinea=()=>clis.filter(c=>c.connected);
+function enviar(c,o,retain){c.publish(RAIZ+L.cod,JSON.stringify({...o,de:L.id,ahora:Date.now()}),{qos:1,retain})}
+function publicar(){if(!local()&&S){ultimo=Date.now();enLinea().forEach(c=>enviar(c,S,true))}}
+function desconectar(){clis.forEach(c=>c.end(true));clis=[]}
 function cambio(){S.rev++;save();publicar();pintar()}
 function recibir(txt,retenido){
   let m;try{m=JSON.parse(txt)}catch(e){return}
-  if(!m||typeof m.rev!=='number'||!Array.isArray(m.eq))return;
+  if(!m||m.de===L.id)return;
+  // El que entra pregunta; el que ya está en la sala contesta con la partida.
+  if(m.hola){if(L.v==='juego'&&S)publicar();return}
+  if(typeof m.rev!=='number'||!Array.isArray(m.eq))return;
   if(L.v==='entrando'){
-    clearTimeout(espera);
+    clearInterval(espera);
     const ya=m.disp.indexOf(L.id);
     if(ya<0&&m.disp[1])return salir('Esa sala ya tiene dos celulares.');
     S=m;L.v='juego';
@@ -30,41 +39,48 @@ function recibir(txt,retenido){
     L.mi=ya;save();return pintar();
   }
   if(!S)return;
-  if(m.rev<S.rev){if(retenido)publicar();return}
+  if(m.rev<S.rev){if(retenido||Date.now()-ultimo>1000)publicar();return}
   if(m.rev===S.rev)return;
   if(!retenido)desfase=Date.now()-m.ahora;
-  S=m;save();pintar();
+  S=m;
+  if(L.mi===1&&!S.disp[1]){S.disp[1]=L.id;S.eq[1]=L.nombre;return cambio()}
+  save();pintar();
 }
 function conectar(){
-  if(local()||!window.mqtt)return;
-  const cod=L.cod;cli?.end(true);
-  const c=cli=mqtt.connect(BROKERS[+cod[0]-1],{clientId:'contra_'+L.id+'_'+Math.random().toString(36).slice(2,7),reconnectPeriod:2000,connectTimeout:8000,keepalive:20});
-  const est=t=>{if(c!==cli)return;red=t;const n=$('#red');if(n)n.textContent=t};
-  c.on('connect',()=>{est('conectado');c.subscribe(RAIZ+cod,{qos:1},()=>{if(c===cli&&S&&L.v==='juego')publicar()})});
-  c.on('message',(t,p,k)=>{if(c===cli)recibir(p.toString(),k.retain)});
-  c.on('close',()=>est('reconectando'));c.on('error',()=>{});
+  desconectar();if(local()||!window.mqtt)return;
+  const cod=L.cod, est=()=>{red=enLinea().length?'conectado':'reconectando';const n=$('#red');if(n)n.textContent=red};
+  BROKERS.forEach(u=>{
+    const c=mqtt.connect(u,{clientId:'contra_'+Math.random().toString(36).slice(2,14),reconnectPeriod:2500,connectTimeout:10000,keepalive:20});
+    clis.push(c);const vivo=()=>clis.includes(c);
+    c.on('connect',()=>{if(!vivo())return;est();c.subscribe(RAIZ+cod,{qos:1},()=>{
+      if(!vivo())return;
+      if(L.v==='creando'){L.v='juego';save();pintar()}
+      if(L.v==='entrando')enviar(c,{hola:1},false);
+      // Primero se escucha lo guardado; después se publica, para no pisar algo más nuevo.
+      else if(S?.v==='sala'&&S.rev===1)enviar(c,S,true);
+      else setTimeout(()=>{if(vivo()&&c.connected&&L.v==='juego'&&S)enviar(c,S,true)},1500);
+    })});
+    c.on('message',(t,p,k)=>{if(vivo())recibir(p.toString(),k.retain)});
+    c.on('close',()=>{if(vivo())est()});c.on('error',()=>{});
+  });
 }
-// Busca el primer servidor que responda; su número es el primer dígito del código.
-function probar(i){return new Promise((si,no)=>{
-  if(i>=BROKERS.length||!window.mqtt)return no();
-  const c=mqtt.connect(BROKERS[i],{reconnectPeriod:0,connectTimeout:6000});let f=false;
-  const fin=ok=>{if(f)return;f=true;clearTimeout(k);c.end(true);ok?si(i):probar(i+1).then(si,no)};
-  const k=setTimeout(()=>fin(false),7000);
-  c.on('connect',()=>fin(true));c.on('error',()=>fin(false));c.on('close',()=>fin(false));
-})}
 const partida=eq=>({rev:1,v:'sala',eq,disp:[L.id,null],pos:[0,0],seg:L.seg,meta:L.meta,turno:0,dado:null,usadas:[]});
-async function crear(){
-  L.v='creando';pintar();
-  try{const i=await probar(0);if(L.v!=='creando')return;L.cod=(i+1)+Array.from({length:4},()=>azar([...ABC])).join('');L.mi=0;S=partida([L.nombre,'']);L.v='juego';save();pintar();conectar()}
-  catch(e){salir('No se pudo conectar. Revisá internet o jugá con un solo celular.')}
+function crear(){
+  L.v='creando';L.cod=codigo();L.mi=0;S=partida([L.nombre,'']);pintar();conectar();
+  const cod=L.cod;setTimeout(()=>{if(L.v==='creando'&&L.cod===cod)salir('No se pudo conectar. Revisá internet, probá con datos móviles o jugá con un solo celular.')},25000);
 }
 function entrar(cod){
   cod=cod.toUpperCase().replace(/[^A-Z0-9]/g,'');
-  if(!/^[1-9][A-Z]{4}$/.test(cod)||+cod[0]>BROKERS.length){err='El código tiene un número y cuatro letras.';return pintar()}
+  if(!valido(cod)){err='El código tiene 6 letras y números. No usa 0, O, 1, I ni L.';return pintar()}
   L.cod=cod;L.v='entrando';S=null;pintar();conectar();
-  espera=setTimeout(()=>{if(L.v==='entrando')salir('No encontré esa sala. Revisá el código y que el otro celular esté conectado.')},12000);
+  const fin=Date.now()+30000;clearInterval(espera);
+  espera=setInterval(()=>{
+    if(L.v!=='entrando')return clearInterval(espera);
+    if(Date.now()>fin)return salir(enLinea().length?'Hay conexión, pero nadie respondió en la sala '+L.cod+'. Dejá el otro celular con la sala abierta en pantalla y probá de nuevo.':'Este celular no pudo conectarse. Probá con otra red o con datos móviles.');
+    enLinea().forEach(c=>enviar(c,{hola:1},false));
+  },2000);
 }
-function salir(m=''){clearTimeout(espera);cli?.end(true);cli=null;L.v='menu';L.cod='';L.mi=null;S=null;err=m;save();pintar()}
+function salir(m=''){clearInterval(espera);desconectar();L.v='menu';L.cod='';L.mi=null;S=null;err=m;save();pintar()}
 
 // ---------- sonido, vibración, pantalla ----------
 function son(f,d){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;o.type='square';g.gain.setValueAtTime(.12,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
@@ -107,7 +123,7 @@ function pintar(){
     <label>Tiempo por turno<select id="seg">${[30,45,60].map(s=>`<option value="${s}" ${s==L.seg?'selected':''}>${s} segundos</option>`).join('')}</select></label>
     <label>Puntos para ganar<select id="meta">${[20,30,40].map(s=>`<option value="${s}" ${s==L.meta?'selected':''}>${s}${s==40?' (tablero completo)':''}</option>`).join('')}</select></label>
     <button id="crear" ${CORAL}>Crear sala</button>
-    <label>Código de la sala<input id="cod" maxlength="6" value="${esc(L.inv||'')}" placeholder="1ABCD" autocapitalize="characters" autocomplete="off"></label>
+    <label>Código de la sala<input id="cod" maxlength="6" value="${esc(L.inv||'')}" placeholder="K7M4XP" autocapitalize="characters" autocomplete="off"></label>
     <button id="entrar">Entrar a la sala</button></div>
     <button class="alt" id="uno">Jugar con un solo celular</button>${REGLAS}`;
   if(v==='creando'||v==='entrando')h=`${LOGO}<div class="fill"><h2>${v==='creando'?'Creando la sala…':'Buscando la sala…'}</h2><button class="alt" id="dejar">Cancelar</button></div>`;
@@ -155,8 +171,8 @@ app.addEventListener('click',async e=>{
 });
 const inv=new URLSearchParams(location.search).get('sala');
 if(inv){L.inv=inv;if(L.cod&&L.cod!==inv.toUpperCase()){L.v='menu';L.cod='';S=null}try{history.replaceState(null,'',location.pathname)}catch(e){}}
-if(L.v!=='juego'||!S){L.v='menu';L.cod='';S=null}
+if(L.v!=='juego'||!S||(L.cod&&!valido(L.cod))){L.v='menu';L.cod='';S=null}
 pintar();conectar();
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cli&&!cli.connected)cli.reconnect()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return;clis.forEach(c=>{if(!c.connected)c.reconnect()});if(L.v==='juego'&&S&&!local())enLinea().forEach(c=>enviar(c,{hola:1},false))});
 if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
