@@ -2,7 +2,7 @@
 // El estado de la partida (S) viaja completo en cada cambio; gana la revisión (rev) más alta.
 {
 const BROKERS=window.BROKERS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://mqtt.eclipseprojects.io:443/mqtt','wss://test.mosquitto.org:8081/mqtt'];
-const VERSION='5', MAX=4, PEER=window.PEER||{};
+const VERSION='6', MAX=4, PEER=window.PEER||{};
 const RAIZ='contratiempo/v2/', KEY='contratiempo1', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sin 0, O, 1, I ni L, que se confunden
 const valido=c=>c.length===6&&[...c].every(x=>ABC.includes(x));
 function codigo(){for(;;){const c=Array.from(crypto.getRandomValues(new Uint32Array(6)),n=>ABC[n%ABC.length]).join('');if(/[A-Z]/.test(c)&&/[0-9]/.test(c))return c}}
@@ -151,10 +151,14 @@ async function despierto(){try{if(!lock||lock.released)lock=await navigator.wake
 
 // ---------- reglas ----------
 function tarjeta(){
-  return mezclar(Object.values(P)).slice(0,5).map(v=>{
-    const todas=v.split('|');let q=todas.filter(x=>!S.usadas.includes(x));
+  // Cinco categorías distintas, sin repetir las de las dos tarjetas anteriores.
+  const antes=S.cats||[],cs=mezclar(Object.keys(P).filter(c=>!antes.includes(c))).slice(0,5);
+  S.cats=[...antes,...cs].slice(-10);
+  const carta=cs.map(c=>{
+    const todas=P[c].split('|');let q=todas.filter(x=>!S.usadas.includes(x));
     if(!q.length){S.usadas=S.usadas.filter(x=>!todas.includes(x));q=todas}
     const x=azar(q);S.usadas.push(x);return x});
+  S.usadas=S.usadas.slice(-900);return carta;
 }
 const aciertos=()=>S.ok.filter(Boolean).length, avance=()=>Math.max(0,aciertos()-S.dado);
 function mover(d,m){const i=S.turno,a=S.pos[i];S.pos[i]=Math.min(S.meta,Math.max(0,a+d));S.msg=m;S.v=S.pos[i]>=S.meta?'fin':'mover';cambio()}
