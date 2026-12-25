@@ -27,6 +27,7 @@ El tablero para imprimir está en `tablero.pdf` y es opcional: la app también l
 | `index.html` | Página y estilos |
 | `sw.js`, `manifest.webmanifest` | Instalación como app |
 | `mqtt.min.js` | MQTT.js, licencia MIT (`mqtt.LICENSE.md`) |
+| `peerjs.min.js` | PeerJS, licencia MIT (`peerjs.LICENSE`) |
 
 En `datos.js` las palabras van separadas por `|`.
 
@@ -34,6 +35,8 @@ En `datos.js` las palabras van separadas por `|`.
 
 GitHub Pages no tiene servidor propio, así que los celulares se comunican por servidores MQTT públicos y gratuitos (EMQX, HiveMQ, Eclipse, Mosquitto), todos a la vez. No piden cuenta, pero no garantizan disponibilidad ni privacidad: por ahí pasan los nombres de los equipos y la partida. No usar datos personales como nombre.
 Para usar un servidor propio, cambiar la lista `BROKERS` en `app.js`.
+
+Además se intenta una conexión directa entre los celulares (WebRTC, con el servidor público de PeerJS para encontrarse). Alcanza con que funcione una de las vías.
 
 ## Créditos
 
