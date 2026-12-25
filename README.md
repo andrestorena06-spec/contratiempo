@@ -1,0 +1,40 @@
+# Contratiempo
+
+Juego de palabras por equipos para dos celulares. Un equipo describe cinco palabras contra el reloj y los puntos se suman solos en los dos teléfonos.
+
+## Publicar en GitHub Pages
+
+1. Crear un repositorio público en GitHub.
+2. Subir todos los archivos de esta carpeta a la raíz del repositorio (*Add file → Upload files*).
+3. En *Settings → Pages*, elegir *Deploy from a branch*, rama `main`, carpeta `/ (root)`, y guardar.
+4. En uno o dos minutos queda en `https://USUARIO.github.io/REPOSITORIO/`.
+
+## Jugar
+
+1. Un equipo abre la página y toca **Crear sala**.
+2. Comparte el enlace o el código.
+3. El otro equipo toca **Entrar a la sala** desde su celular.
+
+En Chrome para Android, *Agregar a la pantalla principal* la instala como app.
+El tablero para imprimir está en `tablero.pdf` y es opcional: la app también lleva las posiciones.
+
+## Archivos
+
+| Archivo | Contenido |
+|---|---|
+| `datos.js` | Palabras, para editar o agregar |
+| `app.js` | Lógica del juego y sincronización |
+| `index.html` | Página y estilos |
+| `sw.js`, `manifest.webmanifest` | Instalación como app |
+| `mqtt.min.js` | MQTT.js, licencia MIT (`mqtt.LICENSE.md`) |
+
+En `datos.js` las palabras van separadas por `|`.
+
+## Conexión entre celulares
+
+GitHub Pages no tiene servidor propio, así que los celulares se comunican por servidores MQTT públicos y gratuitos (EMQX, HiveMQ, Mosquitto). No piden cuenta, pero no garantizan disponibilidad ni privacidad: por ahí pasan los nombres de los equipos y la partida. No usar datos personales como nombre.
+Para usar un servidor propio, cambiar la lista `BROKERS` en `app.js`.
+
+## Créditos
+
+Iconos del tablero: game-icons.net (Lorc, Delapouite y colaboradores), modificados, CC BY 3.0.
