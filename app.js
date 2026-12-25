@@ -2,7 +2,7 @@
 // El estado de la partida (S) viaja completo en cada cambio; gana la revisión (rev) más alta.
 {
 const BROKERS=window.BROKERS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://mqtt.eclipseprojects.io:443/mqtt','wss://test.mosquitto.org:8081/mqtt'];
-const VERSION='4', MAX=4, PEER=window.PEER||{};
+const VERSION='5', MAX=4, PEER=window.PEER||{};
 const RAIZ='contratiempo/v2/', KEY='contratiempo1', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sin 0, O, 1, I ni L, que se confunden
 const valido=c=>c.length===6&&[...c].every(x=>ABC.includes(x));
 function codigo(){for(;;){const c=Array.from(crypto.getRandomValues(new Uint32Array(6)),n=>ABC[n%ABC.length]).join('');if(/[A-Z]/.test(c)&&/[0-9]/.test(c))return c}}
@@ -13,7 +13,7 @@ const mezclar=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math
 const COL=['#35c2f0','#ff86ab','#8fdc6a','#ffb454'], FONDO='#17171c';
 // L: datos de este celular. S: partida compartida.
 let L={v:'menu',id:Math.random().toString(36).slice(2,10),mi:null,cod:'',nombre:'',seg:30,meta:40}, S=null;
-let clis=[], ultimo=0, red='sin conexión', err='', tick=null, lock=null, ac=null, espera=null;
+let clis=[], ultimo=0, red='sin conexión', err='', tick=null, lock=null, ac=null, espera=null, avisoBaja=null, tocoSalir=0;
 try{const g=JSON.parse(localStorage.getItem(KEY)||'{}');L={...L,...g.L};S=g.S||null}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({L,S}))}catch(e){}};
 const local=()=>!L.cod, puedo=()=>local()||(!L.ver&&L.mi===S.turno);
@@ -30,6 +30,12 @@ function recibir(txt,retenido){
   if(!m||m.de===L.id)return;
   // El que entra pregunta; el que ya está en la sala contesta con la partida.
   if(m.hola){publicar();return}
+  if(m.baja){
+    if(L.v!=='juego'||!S||L.ver||L.mi!==0)return;
+    const i=S.disp.indexOf(m.baja);
+    if(S.v==='sala'&&i>0){[S.eq,S.disp,S.pos].forEach(a=>a.splice(i,1));return cambio()}
+    return publicar();
+  }
   // Un equipo nuevo pide lugar y lo anota el celular que creó la sala.
   if(m.pido){
     if(L.v!=='juego'||!S||L.ver||L.mi!==0)return;
@@ -48,11 +54,21 @@ function recibir(txt,retenido){
 // Busca qué lugar tiene este celular en la partida.
 function ubicar(){
   const i=S.disp.indexOf(L.ver||L.id);
+  if(L.baja&&!L.ver&&i>=0&&S.v==='sala'){L.v='elegir';L.mi=null;return}
   if(i>=0){if(L.v!=='juego'){clearInterval(espera);L.pide=false;L.v='juego'}L.mi=i;return}
   if(L.v==='entrando')clearInterval(espera);
   L.v='elegir';L.mi=null;L.ver='';
 }
-function pedir(){const f=()=>{if(L.v!=='elegir'||S.v!=='sala'||S.eq.length>=MAX){clearInterval(espera);L.pide=false;if(L.v==='elegir')pintar();return}enLinea().forEach(c=>enviar(c,{pido:L.id,nombre:L.nombre},false))};
+// Volver a la elección: el que mira solo cambia de lugar; el equipo además pide que lo borren de la sala.
+function cambiar(){
+  if(L.ver)L.ver='';
+  else if(S.v==='sala'&&L.mi>0){
+    const f=()=>{if(!L.baja||!S||!S.disp.includes(L.id)){clearInterval(avisoBaja);L.baja=false;return}enLinea().forEach(c=>enviar(c,{baja:L.id},false))};
+    L.baja=true;clearInterval(avisoBaja);f();avisoBaja=setInterval(f,2000);
+  }
+  L.v='elegir';L.mi=null;L.pide=false;clearInterval(espera);save();pintar();
+}
+function pedir(){L.baja=false;clearInterval(avisoBaja);const f=()=>{if(L.v!=='elegir'||S.v!=='sala'||S.eq.length>=MAX){clearInterval(espera);L.pide=false;if(L.v==='elegir')pintar();return}enLinea().forEach(c=>enviar(c,{pido:L.id,nombre:L.nombre},false))};
   L.pide=true;clearInterval(espera);f();espera=setInterval(f,2000);pintar()}
 
 function est(){red=listos().length?'conectado':'reconectando';const n=$('#red');if(n)n.textContent=red;const d=$('#diag');if(d)d.innerHTML=diagnostico()}
@@ -123,7 +139,10 @@ function entrar(cod){
     enLinea().forEach(c=>enviar(c,{hola:1},false));
   },2000);
 }
-function salir(m=''){if(m&&clis.length&&m.startsWith('Hay')|m.startsWith('Este')|m.startsWith('No se'))m+=' Detalle: '+clis.map(c=>c.nombre.replace('Servidor ','S')+(c.connected||c.listo?' sí':' no')).join(', ')+'. Versión '+VERSION+'.';clearInterval(espera);desconectar();L.v='menu';L.cod='';L.mi=null;L.ver='';L.pide=false;S=null;err=m;save();pintar()}
+function salir(m=''){if(m&&clis.length&&m.startsWith('Hay')|m.startsWith('Este')|m.startsWith('No se'))m+=' Detalle: '+clis.map(c=>c.nombre.replace('Servidor ','S')+(c.connected||c.listo?' sí':' no')).join(', ')+'. Versión '+VERSION+'.';clearInterval(espera);clearInterval(avisoBaja);L.baja=false;
+  // Si un equipo se va antes de empezar, libera su lugar.
+  if(S&&S.v==='sala'&&!L.ver&&L.mi>0){enLinea().forEach(c=>enviar(c,{baja:L.id},false));const v=clis;clis=[];setTimeout(()=>v.forEach(c=>c.end(true)),1000)}
+  tocoSalir=0;desconectar();L.v='menu';L.cod='';L.mi=null;L.ver='';L.pide=false;S=null;err=m;save();pintar()}
 
 // ---------- sonido, vibración, pantalla ----------
 function son(f,d){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;o.type='square';g.gain.setValueAtTime(.12,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
@@ -165,18 +184,18 @@ function pintar(){
     <div class="box" style="color:var(--ink)"><label>Nombre de tu equipo<input id="nombre" maxlength="22" value="${esc(L.nombre)}" placeholder="Los veloces" autocomplete="off"></label>
     <label>Tiempo por turno<select id="seg">${[30,45,60].map(s=>`<option value="${s}" ${s==L.seg?'selected':''}>${s} segundos</option>`).join('')}</select></label>
     <label>Puntos para ganar<select id="meta">${[20,30,40].map(s=>`<option value="${s}" ${s==L.meta?'selected':''}>${s}${s==40?' (tablero completo)':''}</option>`).join('')}</select></label>
-    <button id="crear" ${CORAL}>Crear sala</button>
-    <label>Código de la sala<input id="cod" maxlength="6" value="${esc(L.inv||'')}" placeholder="K7M4XP" autocapitalize="characters" autocomplete="off"></label>
+    <button id="crear" ${CORAL}>Crear sala</button></div>
+    <div class="box" style="color:var(--ink)"><label>Código de la sala<input id="cod" maxlength="6" value="${esc(L.inv||'')}" placeholder="K7M4XP" autocapitalize="characters" autocomplete="off"></label>
     <button id="entrar">Entrar a la sala</button></div>
     <button class="alt" id="uno">Jugar con un solo celular</button>${REGLAS}<p style="font-size:14px">Versión ${VERSION}</p>`;
   if(v==='creando'||v==='entrando')h=`${LOGO}<div class="fill"><h2>${v==='creando'?'Creando la sala…':'Buscando la sala…'}</h2><button class="alt" id="dejar">Cancelar</button></div>${panel()}`;
   if(v==='elegir'&&S){const lugar=S.v==='sala'&&S.eq.length<MAX;
-    h=`${LOGO}<div class="fill"><h2>Sala ${L.cod}</h2>${L.pide?`<p>Pidiendo lugar para ${esc(L.nombre)}. El celular que creó la sala tiene que estar con el juego abierto.</p>`:`${lugar?`<button id="equipo" ${CORAL}>Jugar como equipo: ${esc(L.nombre)}</button>`:`<p>${S.v==='sala'?'Ya hay 4 equipos.':'La partida ya empezó.'} Podés entrar a mirar.</p>`}
-    <p>${lugar?'O mirá':'Mirá'} el cronómetro con tu equipo, sin ver las palabras cuando les toca:</p>${S.eq.map((e,i)=>`<button class="w" data-ver="${i}"><i style="background:${COL[i]}"></i><span>${esc(e)}</span></button>`).join('')}`}</div>${panel()}<button class="alt" id="dejar">Cancelar</button>`}
+    h=`${LOGO}<div class="fill"><h2>Sala ${L.cod}</h2>${L.pide?`<p>Pidiendo lugar para ${esc(L.nombre)}. El celular que creó la sala tiene que estar con el juego abierto.</p>`:`${lugar?`<div class="box" style="color:var(--ink)"><label>Nombre de tu equipo<input id="nombre" maxlength="22" value="${esc(L.nombre)}" placeholder="Los veloces" autocomplete="off"></label><button id="equipo" ${CORAL}>Jugar como equipo</button></div>`:`<p>${S.v==='sala'?'Ya hay 4 equipos.':'La partida ya empezó.'} Podés entrar a mirar.</p>`}
+    <p>${lugar?'O mirá':'Mirá'} el cronómetro con tu equipo, sin ver las palabras cuando les toca:</p>${S.eq.map((e,i)=>S.disp[i]===L.id?'':`<button class="w" data-ver="${i}"><i style="background:${COL[i]}"></i><span>${esc(e)}</span></button>`).join('')}`}</div>${panel()}<button class="alt" id="dejar">Cancelar</button>`}
   if(v==='sala'){const listo=S.eq.length>1,yo=L.mi===0&&!L.ver;
     h=`${LOGO}<div class="fill">${yo?`<p>${S.eq.length<MAX?'Pasá este código a los otros equipos y a quienes quieran ver el cronómetro:':'La sala tiene los 4 equipos. Este código también sirve para mirar:'}</p>`:`<h2>${L.ver?'Vas a ver el cronómetro':'Ya están en la sala'}</h2><p>Falta que ${esc(S.eq[0])} empiece la partida.</p>`}<div class="big code">${L.cod}</div>
     <div class="box" style="color:var(--ink);gap:8px">${S.eq.map((e,i)=>`<div class="team"><i style="background:${COL[i]}"></i><b>${esc(e)}${i===L.mi?(L.ver?' (tu equipo)':' (este celular)'):''}</b>${yo&&i?`<button data-q="${i}" ${SUAVE}>Quitar</button>`:''}</div>`).join('')}</div>
-    <button id="compartir" ${yo&&listo?'class="alt"':CORAL}>Compartir enlace</button><p id="copiado" role="status"></p>${yo?(listo?`<button id="go" ${CORAL}>Empezar con ${S.eq.length} equipos</button>`:'<p>Tiene que entrar al menos un equipo más.</p>'):''}</div>${estado()}${panel()}<button class="alt" id="dejar">Salir de la sala</button>`}
+    <button id="compartir" ${yo&&listo?'class="alt"':CORAL}>Compartir enlace</button><p id="copiado" role="status"></p>${yo?(listo?`<button id="go" ${CORAL}>Empezar con ${S.eq.length} equipos</button>`:'<p>Tiene que entrar al menos un equipo más.</p>'):''}</div>${L.mi>0||L.ver?'<button class="alt" id="cambiar">Cambiar de equipo</button>':''}${estado()}${panel()}<button class="alt" id="dejar">Salir de la sala</button>`}
   if(L.v==='juego'&&S&&!['sala','fin'].includes(v)){
     const e=esc(S.eq[S.turno]), yo=puedo(), n=S.pos[S.turno];let pie=ajustes();color(COL[S.turno]);
     if(v==='turno'){
@@ -192,10 +211,10 @@ function pintar(){
       ${yo?(j?'<button class="alt" id="cortar">Terminar antes</button>':`<button id="ok">${avance()?`Avanzar ${avance()}`:'Quedarse en el lugar'}</button>`):''}
       ${!L.ver&&(!j||!yo)?'<button class="alt" id="falta">Marcar falta: retroceden una casilla</button>':''}`}
     if(v==='mover'){h=`<div class="fill"><h2>${esc(S.msg)}</h2><p>Muevan la ficha de ${e} a la casilla:</p><div class="die big">${n}</div>${yo?`<button id="sig">Pasar el turno</button>`:''}</div>`}
-    h=estado()+h+carrera()+pie}
+    h=estado()+h+carrera()+(L.ver&&pie?'<button class="alt" id="cambiar">Cambiar de equipo</button>':'')+pie}
   if(v==='fin'&&S)h=`${LOGO}<div class="fill"><h2>Ganó ${esc(S.eq[S.turno])}</h2>${carrera()}${L.ver?'':`<button id="go" ${CORAL}>Jugar la revancha</button>`}<button class="alt" id="dejar">Salir</button></div>${estado()}`;
-  const ya=v==='menu'&&document.activeElement?.id;app.innerHTML=h;
-  abiertos.forEach(i=>{const d=document.getElementById(i);if(d)d.open=true});if(ya)document.getElementById(ya)?.focus();
+  const act=document.activeElement,ya=['menu','elegir'].includes(v)&&act?.id,cur=act?.selectionStart;app.innerHTML=h;
+  abiertos.forEach(i=>{const d=document.getElementById(i);if(d)d.open=true});if(ya){const n=document.getElementById(ya);n?.focus();try{if(cur!=null)n.setSelectionRange(cur,cur)}catch(e){}}
   if(v==='juego'&&S){despierto();reloj()}
 }
 
@@ -204,16 +223,17 @@ app.addEventListener('input',e=>{const t=e.target;if(t.id==='nombre')L.nombre=t.
 app.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b||b.disabled)return;const d=b.dataset;
   if(d.w!=null){S.ok[d.w]=!S.ok[d.w];son(S.ok[d.w]?1100:300,.07);if(S.v==='juego'&&S.ok.every(Boolean))cerrar();else cambio();return}
-  if(d.ver!=null){L.ver=S.disp[d.ver];ubicar();save();pintar();return}
+  if(d.ver!=null){L.ver=S.disp[d.ver];L.pide=false;ubicar();save();pintar();return}
   if(d.q){const i=+d.q;[S.eq,S.disp,S.pos].forEach(a=>a.splice(i,1));cambio();return}
   if(d.m){const[i,x]=d.m.split(',').map(Number);S.pos[i]=Math.min(S.meta-1,Math.max(0,S.pos[i]+x));cambio();return}
   const nombre=()=>{err='';L.nombre=L.nombre.trim()||'Equipo '+azar(['Rayo','Cometa','Flecha','Turbo']);save()};
   switch(b.id){
   case'crear':nombre();crear();break;
-  case'entrar':nombre();entrar(L.inv||'');break;
-  case'equipo':pedir();break;
+  case'entrar':err='';entrar(L.inv||'');break;
+  case'equipo':nombre();pedir();break;
+  case'cambiar':cambiar();break;
   case'uno':nombre();L.cod='';L.mi=0;L.ver='';S=partida([L.nombre,'Equipo rival']);S.turno=Math.floor(Math.random()*2);S.v='turno';L.v='juego';cambio();break;
-  case'dejar':if(b.dataset.seguro||L.v!=='juego')salir();else{b.dataset.seguro=1;b.textContent='Tocá otra vez para salir'}break;
+  case'dejar':if(Date.now()-tocoSalir<5000||L.v!=='juego')salir();else{tocoSalir=Date.now();b.textContent='Tocá otra vez para salir'}break;
   case'compartir':{const u=location.href.split(/[?#]/)[0]+'?sala='+L.cod;try{if(navigator.share)await navigator.share({title:'Contratiempo',text:'Entrá a la sala '+L.cod+' para jugar o ver el cronómetro',url:u});else{await navigator.clipboard.writeText(u);$('#copiado').textContent='Enlace copiado.'}}catch(x){const c=$('#copiado');if(c&&x.name!=='AbortError')c.textContent=u}break}
   case'go':S.pos=S.eq.map(()=>0);S.turno=Math.floor(Math.random()*S.eq.length);S.dado=null;S.v='turno';cambio();break;
   case'dado':{b.disabled=true;const o=$('#die');o.classList.add('go');let n=0;const k=setInterval(()=>{o.textContent=n%3;son(400+n*20,.03);if(++n>9){clearInterval(k);S.dado=Math.floor(Math.random()*3);vibrar(60);cambio()}},80);break}
@@ -226,7 +246,8 @@ app.addEventListener('click',async e=>{
 const inv=new URLSearchParams(location.search).get('sala');
 if(inv){L.inv=inv;if(L.cod&&L.cod!==inv.toUpperCase()){L.v='menu';L.cod='';S=null}try{history.replaceState(null,'',location.pathname)}catch(e){}}
 if(L.v!=='juego'||!S||(L.cod&&(!valido(L.cod)||!S.disp.includes(L.ver||L.id)))){L.v='menu';L.cod='';S=null}
-pintar();conectar();
+// Con un enlace compartido se entra directo a la sala.
+if(inv&&L.v==='menu')entrar(inv);else{pintar();conectar()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;clis.forEach(c=>{if(!c.connected)c.reconnect()});if(L.v==='juego'&&S&&!local())enLinea().forEach(c=>enviar(c,{hola:1},false))});
 if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
