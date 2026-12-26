@@ -2,7 +2,7 @@
 // El estado de la partida (S) viaja completo en cada cambio; gana la revisión (rev) más alta.
 {
 const BROKERS=window.BROKERS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://mqtt.eclipseprojects.io:443/mqtt','wss://test.mosquitto.org:8081/mqtt'];
-const VERSION='10', DADO=[0,0,1,1,2,2], MAX=4, PEER=window.PEER||{};
+const VERSION='11', DADO=[0,0,1,1,2,2], MAX=4, PEER=window.PEER||{};
 const RAIZ='contratiempo/v2/', KEY='contratiempo1', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sin 0, O, 1, I ni L, que se confunden
 const valido=c=>c.length===6&&[...c].every(x=>ABC.includes(x));
 function codigo(){for(;;){const c=Array.from(crypto.getRandomValues(new Uint32Array(6)),n=>ABC[n%ABC.length]).join('');if(/[A-Z]/.test(c)&&/[0-9]/.test(c))return c}}
@@ -15,7 +15,7 @@ const COL=['#35c2f0','#ff86ab','#8fdc6a','#ffb454'], FONDO='#17171c';
 let L={v:'menu',id:Math.random().toString(36).slice(2,10),mi:null,cod:'',nombre:'',seg:30,meta:40}, S=null;
 let clis=[], ultimo=0, red='sin conexión', err='', tick=null, lock=null, ac=null, espera=null, avisoBaja=null, tocoSalir=0;
 try{const g=JSON.parse(localStorage.getItem(KEY)||'{}');L={...L,...g.L};S=g.S||null}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({L,S}))}catch(e){}};
+const save=()=>{try{recordar();localStorage.setItem(KEY,JSON.stringify({L,S}))}catch(e){}};
 const local=()=>!L.cod, puedo=()=>local()||(!L.ver&&L.mi===S.turno);
 
 // ---------- red ----------
@@ -129,7 +129,7 @@ function conectar(){
     c.on('close',()=>{if(vivo())est()});c.on('error',e=>{c.error=String(e?.message||'error').slice(0,40)});
   });
 }
-const partida=eq=>({rev:1,v:'sala',eq,disp:eq.map((_,i)=>i?null:L.id),pos:eq.map(()=>0),seg:L.seg,meta:L.meta,turno:0,dado:null,usadas:[]});
+const partida=eq=>({rev:1,v:'sala',eq,disp:eq.map((_,i)=>i?null:L.id),pos:eq.map(()=>0),seg:L.seg,meta:L.meta,turno:0,dado:null,usadas:[],previas:vistas()});
 function crear(){
   L.v='creando';L.cod=codigo();L.mi=0;L.ver='';S=partida([L.nombre]);pintar();conectar();
   const cod=L.cod;setTimeout(()=>{if(L.v==='creando'&&L.cod===cod)salir('No se pudo conectar. Revisá internet, probá con datos móviles o jugá con un solo celular.')},25000);
@@ -156,15 +156,21 @@ const vibrar=p=>{try{navigator.vibrate?.(p)}catch(e){}};
 async function despierto(){try{if(!lock||lock.released)lock=await navigator.wakeLock?.request('screen')}catch(e){}}
 
 // ---------- reglas ----------
+// Lista de todas las palabras; en la partida viajan solo sus números.
+const TODAS=Object.entries(P).flatMap(([c,v])=>v.split('|').map(w=>({c,w}))), NUM=new Map(TODAS.map((x,i)=>[x.w,i]));
+// Este celular recuerda las palabras que ya salieron, también las de salas anteriores.
+function recordar(){if(!S)return;const v=new Set(L.vistas||[]),n=v.size;S.usadas.forEach(i=>TODAS[i]&&v.add(TODAS[i].w));if(v.size!==n)L.vistas=[...v]}
+const vistas=()=>(L.vistas||[]).map(w=>NUM.get(w)).filter(i=>i!=null);
 function tarjeta(){
-  // Cinco categorías distintas, sin repetir las de las dos tarjetas anteriores.
-  const antes=S.cats||[],cs=mezclar(Object.keys(P).filter(c=>!antes.includes(c))).slice(0,5);
+  // En una misma sala no se repite ninguna, ni en la revancha. Si se puede, tampoco las de salas anteriores.
+  const libres=fuera=>{const f=new Set(fuera),m={};TODAS.forEach((x,i)=>{if(!f.has(i))(m[x.c]=m[x.c]||[]).push(i)});return m};
+  let m=libres([...S.usadas,...(S.previas||[]),...vistas()]);
+  if(Object.keys(m).length<5){L.vistas=[];S.previas=[];m=libres(S.usadas)}
+  if(Object.keys(m).length<5){S.usadas=[];m=libres([])}   // se usaron todas: vuelve a empezar
+  // Cinco categorías distintas; primero las que no salieron en las dos tarjetas anteriores.
+  const antes=S.cats||[],cs=mezclar(Object.keys(m)).sort((a,b)=>antes.includes(a)-antes.includes(b)).slice(0,5);
   S.cats=[...antes,...cs].slice(-10);
-  const carta=cs.map(c=>{
-    const todas=P[c].split('|');let q=todas.filter(x=>!S.usadas.includes(x));
-    if(!q.length){S.usadas=S.usadas.filter(x=>!todas.includes(x));q=todas}
-    const x=azar(q);S.usadas.push(x);return x});
-  S.usadas=S.usadas.slice(-900);return carta;
+  return mezclar(cs).map(c=>{const n=azar(m[c]);S.usadas.push(n);return TODAS[n].w});
 }
 const aciertos=()=>S.ok.filter(Boolean).length, avance=()=>Math.max(0,aciertos()-S.dado)-S.faltas;
 const signo=n=>n>0?'+'+n:n<0?'−'+-n:'0', nfaltas=()=>S.faltas===1?'1 falta':S.faltas+' faltas';
@@ -271,6 +277,7 @@ app.addEventListener('click',async e=>{
   
   case'sig':siguiente();break}
 });
+if(S&&Array.isArray(S.usadas))S.usadas=S.usadas.map(x=>typeof x==='string'?NUM.get(x):x).filter(x=>x!=null);
 const inv=new URLSearchParams(location.search).get('sala');
 if(inv){L.inv=inv;if(L.cod&&L.cod!==inv.toUpperCase()){L.v='menu';L.cod='';S=null}try{history.replaceState(null,'',location.pathname)}catch(e){}}
 if(L.v!=='juego'||!S||(L.cod&&(!valido(L.cod)||!S.disp.includes(L.ver||L.id)))){L.v='menu';L.cod='';S=null}
