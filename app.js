@@ -2,7 +2,7 @@
 // El estado de la partida (S) viaja completo en cada cambio; gana la revisión (rev) más alta.
 {
 const BROKERS=window.BROKERS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://mqtt.eclipseprojects.io:443/mqtt','wss://test.mosquitto.org:8081/mqtt'];
-const VERSION='7', MAX=4, PEER=window.PEER||{};
+const VERSION='8', DADO=[0,0,1,1,2,2], MAX=4, PEER=window.PEER||{};
 const RAIZ='contratiempo/v2/', KEY='contratiempo1', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sin 0, O, 1, I ni L, que se confunden
 const valido=c=>c.length===6&&[...c].every(x=>ABC.includes(x));
 function codigo(){for(;;){const c=Array.from(crypto.getRandomValues(new Uint32Array(6)),n=>ABC[n%ABC.length]).join('');if(/[A-Z]/.test(c)&&/[0-9]/.test(c))return c}}
@@ -205,7 +205,7 @@ function pintar(){
     const e=esc(S.eq[S.turno]), yo=puedo(), n=S.pos[S.turno];let pie=ajustes();color(COL[S.turno]);
     if(v==='turno'){
       h=`<div class="fill"><h2>${!local()&&S.turno===L.mi?'Les toca a ustedes':`Juega ${e}`}</h2><p>${n?`Van por la casilla ${n}.`:'Están en la salida.'}${yo?' El celular lo tiene quien describe.':' Este celular va a mostrar el tiempo.'}</p>
-      <div class="die big" id="die" aria-live="polite">${S.dado??'·'}</div><p style="text-align:center">${S.dado==null?'El dado marca cuánto se resta.':S.dado?`Se ${S.dado>1?'restan':'resta'} ${S.dado} a los aciertos.`:'No se resta nada.'}</p>
+      <div class="die big" id="die" aria-live="polite">${S.dado??''}</div><p style="text-align:center">${S.dado==null?'El dado marca cuánto se resta.':S.dado?`Se ${S.dado>1?'restan':'resta'} ${S.dado} a los aciertos.`:'No se resta nada.'}</p>
       ${yo?`<button id="${S.dado==null?'dado':'ya'}">${S.dado==null?'Tirar el dado':'Ver palabras y arrancar'}</button>`:''}</div>`}
     // La tarjeta se ve solo en el celular que describe. Los demás ven tiempo y puntaje.
     if((v==='juego'||v==='revisar')&&!yo){pie='';const mio=S.turno===L.mi;
@@ -241,7 +241,7 @@ app.addEventListener('click',async e=>{
   case'dejar':if(Date.now()-tocoSalir<5000||L.v!=='juego')salir();else{tocoSalir=Date.now();b.textContent='Tocá otra vez para salir'}break;
   case'compartir':{const u=location.href.split(/[?#]/)[0]+'?sala='+L.cod;try{if(navigator.share)await navigator.share({title:'Contratiempo',text:'Entrá a la sala '+L.cod+' para jugar o ver el cronómetro',url:u});else{await navigator.clipboard.writeText(u);$('#copiado').textContent='Enlace copiado.'}}catch(x){const c=$('#copiado');if(c&&x.name!=='AbortError')c.textContent=u}break}
   case'go':S.pos=S.eq.map(()=>0);S.turno=Math.floor(Math.random()*S.eq.length);S.dado=null;S.v='turno';cambio();break;
-  case'dado':{b.disabled=true;const o=$('#die');o.classList.add('go');let n=0;const k=setInterval(()=>{o.textContent=n%3;son(400+n*20,.03);if(++n>9){clearInterval(k);S.dado=Math.floor(Math.random()*3);vibrar(60);cambio()}},80);break}
+  case'dado':{b.disabled=true;const o=$('#die');o.classList.add('go');let n=0;const k=setInterval(()=>{o.textContent=DADO[n%6];son(400+n*20,.03);if(++n>9){clearInterval(k);S.dado=azar(DADO);vibrar(60);cambio()}},80);break}
   case'ya':S.carta=tarjeta();S.ok=[0,0,0,0,0];S.hasta=Date.now()+S.seg*1000;S.v='juego';son(900,.2);cambio();break;
   case'cortar':cerrar();break;
   case'ok':{const a=avance();mover(a,a?`${S.eq[S.turno]} avanza ${a}`:`${S.eq[S.turno]} se queda en el lugar`);break}
