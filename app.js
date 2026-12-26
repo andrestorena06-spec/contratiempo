@@ -2,7 +2,7 @@
 // El estado de la partida (S) viaja completo en cada cambio; gana la revisión (rev) más alta.
 {
 const BROKERS=window.BROKERS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://mqtt.eclipseprojects.io:443/mqtt','wss://test.mosquitto.org:8081/mqtt'];
-const VERSION='9', DADO=[0,0,1,1,2,2], MAX=4, PEER=window.PEER||{};
+const VERSION='10', DADO=[0,0,1,1,2,2], MAX=4, PEER=window.PEER||{};
 const RAIZ='contratiempo/v2/', KEY='contratiempo1', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sin 0, O, 1, I ni L, que se confunden
 const valido=c=>c.length===6&&[...c].every(x=>ABC.includes(x));
 function codigo(){for(;;){const c=Array.from(crypto.getRandomValues(new Uint32Array(6)),n=>ABC[n%ABC.length]).join('');if(/[A-Z]/.test(c)&&/[0-9]/.test(c))return c}}
@@ -30,6 +30,12 @@ function recibir(txt,retenido){
   if(!m||m.de===L.id)return;
   // El que entra pregunta; el que ya está en la sala contesta con la partida.
   if(m.hola){publicar();return}
+  // Falta marcada desde otro celular: la anota el que está jugando, así no se pisa con las palabras.
+  if(m.falta){
+    if(L.v==='juego'&&S&&S.fid===m.turno&&puedo()&&['juego','revisar'].includes(S.v)){
+      if(S.fids.includes(m.falta))publicar();else{S.fids.push(m.falta);S.faltas=Math.max(0,S.faltas+m.n);son(260,.2);vibrar(120);cambio()}}
+    return;
+  }
   if(m.baja){
     if(L.v!=='juego'||!S||L.ver||L.mi!==0)return;
     const i=S.disp.indexOf(m.baja);
@@ -160,7 +166,16 @@ function tarjeta(){
     const x=azar(q);S.usadas.push(x);return x});
   S.usadas=S.usadas.slice(-900);return carta;
 }
-const aciertos=()=>S.ok.filter(Boolean).length, avance=()=>Math.max(0,aciertos()-S.dado);
+const aciertos=()=>S.ok.filter(Boolean).length, avance=()=>Math.max(0,aciertos()-S.dado)-S.faltas;
+const signo=n=>n>0?'+'+n:n<0?'−'+-n:'0', nfaltas=()=>S.faltas===1?'1 falta':S.faltas+' faltas';
+// Anota o quita una falta. Si no es el celular que juega, le avisa y repite hasta que quede registrada.
+function falta(n){
+  if(puedo()){S.faltas=Math.max(0,S.faltas+n);return cambio()}
+  const id=Math.random().toString(36).slice(2,10),turno=S.fid;let v=0;
+  const f=()=>{if(!S||S.fid!==turno||S.fids.includes(id)||v++>8)return clearInterval(k);enLinea().forEach(c=>enviar(c,{falta:id,turno,n},false))};
+  const k=setInterval(f,700);f();
+}
+const control=()=>`<div class="falta"><span>Faltas: <b>${S.faltas}</b><small>Se restan al final</small></span><button data-f="-1" aria-label="Quitar una falta" ${S.faltas?'':'disabled'}>−</button><button data-f="1">Marcar falta</button></div>`;
 function mover(d,m){const i=S.turno,a=S.pos[i];S.pos[i]=Math.min(S.meta,Math.max(0,a+d));S.msg=m;S.v=S.pos[i]>=S.meta?'fin':'mover';cambio()}
 // Cada equipo recorre las seis caras en orden sorteado antes de volver a mezclarlas:
 // cada 6 turnos le tocan dos 0, dos 1 y dos 2, sin repetir número al empezar una vuelta nueva.
@@ -181,7 +196,7 @@ function reloj(){let ult=null;const f=()=>{
 // ---------- pantallas ----------
 const color=c=>{app.style.setProperty('--c',c);document.body.style.background=c};
 const LOGO=`<svg class="logo" viewBox="0 0 360 210" role="img" aria-label="Contratiempo"><rect width="360" height="210" rx="22" fill="#ffe14d"/><path d="M22 170h70M22 186h44M250 84h26M196 186h52" stroke="#17171c" stroke-width="5" stroke-linecap="round" opacity=".35"/><g transform="translate(222 48) rotate(-24)"><rect x="-34" y="-23" width="68" height="46" rx="8" fill="#35c2f0"/><path d="M-20-7h38M-20 7h24" stroke="#17171c" stroke-width="6" stroke-linecap="round"/></g><g transform="translate(300 42) rotate(12)"><rect x="-34" y="-23" width="68" height="46" rx="8" fill="#fff"/><path d="M-20-7h40M-20 7h26" stroke="#17171c" stroke-width="6" stroke-linecap="round"/></g><g transform="translate(322 112) rotate(28)"><rect x="-34" y="-23" width="68" height="46" rx="8" fill="#ff86ab"/><path d="M-20-7h34M-20 7h20" stroke="#17171c" stroke-width="6" stroke-linecap="round"/></g><g transform="translate(238 128) rotate(-8)"><rect x="-34" y="-23" width="68" height="46" rx="8" fill="#fff"/><path d="M-20-7h40M-20 7h26" stroke="#17171c" stroke-width="6" stroke-linecap="round"/></g><g transform="translate(296 176) rotate(10)"><rect x="-34" y="-23" width="68" height="46" rx="8" fill="#35c2f0"/><path d="M-20-7h36M-20 7h22" stroke="#17171c" stroke-width="6" stroke-linecap="round"/></g><g font-family="Roboto Condensed,sans-serif-condensed,Arial Narrow,sans-serif" font-weight="700" font-size="48" fill="#17171c"><text x="20" y="92">Contra</text><text x="20" y="142">tiempo</text></g></svg>`;
-const REGLAS=`<details id="reglas"><summary>Cómo se juega</summary><ol><li>Juegan de 2 a 4 equipos, con un celular por equipo. Los demás pueden entrar a la sala con el suyo para ver el cronómetro.</li><li>En cada turno, una persona describe con el celular de su equipo y sus compañeros adivinan. Se turnan para describir.</li><li>El dado da 0, 1 o 2. Eso se resta a los aciertos.</li><li>Describí las cinco palabras en cualquier orden y tocá las que acierten.</li><li>Avanzan los aciertos menos el dado. El dado nunca hace retroceder.</li><li>La tarjeta se ve solo en el celular que describe. Los demás muestran el tiempo y el puntaje.</li><li>Gana quien llega primero a la meta.</li></ol><ul><li>No se puede decir la palabra, ni parte de ella, ni una de su familia, ni traducirla o deletrearla. Tampoco hacer gestos.</li><li>La falta corta el turno y hace retroceder una casilla.</li><li>Acuerden antes si vale una respuesta incompleta, como decir solo el apellido.</li></ul></details>`;
+const REGLAS=`<details id="reglas"><summary>Cómo se juega</summary><ol><li>Juegan de 2 a 4 equipos, con un celular por equipo. Los demás pueden entrar a la sala con el suyo para ver el cronómetro.</li><li>En cada turno, una persona describe con el celular de su equipo y sus compañeros adivinan. Se turnan para describir.</li><li>El dado da 0, 1 o 2. Eso se resta a los aciertos.</li><li>Describí las cinco palabras en cualquier orden y tocá las que acierten.</li><li>Avanzan los aciertos menos el dado. El dado nunca hace retroceder.</li><li>La tarjeta la ven quien describe y los equipos contrarios, que controlan. Los compañeros que adivinan ven solo el tiempo y el puntaje.</li><li>Gana quien llega primero a la meta.</li></ol><ul><li>No se puede decir la palabra, ni parte de ella, ni una de su familia, ni traducirla o deletrearla. Tampoco hacer gestos.</li><li>Las faltas se marcan sin parar el juego. Al final del turno, cada una resta un punto.</li><li>Acuerden antes si vale una respuesta incompleta, como decir solo el apellido.</li></ul></details>`;
 const carrera=()=>`<div class="race">${S.eq.map((e,i)=>`<div class="${i===S.turno?'now':''}"><i style="background:${COL[i]}"></i><span>${esc(e)}${!local()&&i===L.mi?'<small>tu equipo</small>':''}</span><b>${S.pos[i]}</b><div class="bar"><b style="width:${S.pos[i]/S.meta*100}%;background:${COL[i]}"></b></div></div>`).join('')}<p>Gana quien llega a ${S.meta}</p></div>`;
 const estado=()=>local()?'':`<div class="net"><span>Sala <b>${L.cod}</b></span><span id="red">${red}</span></div>`;
 // Todo lo secundario va en un solo desplegable.
@@ -211,17 +226,17 @@ function pintar(){
   if(L.v==='juego'&&S&&!['sala','fin'].includes(v)){
     const e=esc(S.eq[S.turno]), yo=puedo(), n=S.pos[S.turno];let pie=ajustes();color(COL[S.turno]);
     if(v==='turno'){
-      h=`<div class="fill"><h2>${!local()&&S.turno===L.mi?'Les toca a ustedes':`Juega ${e}`}</h2><p>${n?`Van por la casilla ${n}.`:'Están en la salida.'}${yo?' El celular lo tiene quien describe.':' Este celular va a mostrar el tiempo.'}</p>
+      h=`<div class="fill"><h2>${!local()&&S.turno===L.mi?'Les toca a ustedes':`Juega ${e}`}</h2><p>${n?`Van por la casilla ${n}.`:'Están en la salida.'}${yo?' El celular lo tiene quien describe.':S.turno===L.mi?' Este celular va a mostrar el tiempo.':' Acá van a ver las palabras para controlar.'}</p>
       <div class="die big" id="die" aria-live="polite">${S.dado??''}</div><p style="text-align:center">${S.dado==null?'El dado marca cuánto se resta.':S.dado?`Se ${S.dado>1?'restan':'resta'} ${S.dado} a los aciertos.`:'No se resta nada.'}</p>
       ${yo?`<button id="${S.dado==null?'dado':'ya'}">${S.dado==null?'Tirar el dado':'Ver palabras y arrancar'}</button>`:''}</div>`}
-    // La tarjeta se ve solo en el celular que describe. Los demás ven tiempo y puntaje.
-    if((v==='juego'||v==='revisar')&&!yo){pie='';const mio=S.turno===L.mi;
-      h=`<div class="fill">${v==='juego'?`<h2>${mio?'Adivinen':`Juega ${e}`}</h2><div id="t" class="big solo" role="timer"></div><div class="bar"><b id="b"></b></div>`:`<h2>Fin del turno de ${e}</h2><div class="die big">+${avance()}</div>`}
-      <p style="text-align:center;font-size:22px"><b>${aciertos()} de 5</b> palabras${v==='revisar'?`, menos ${S.dado} del dado`:''}</p></div>${L.ver||mio?'':'<button class="alt" id="falta">Marcar falta: retroceden una casilla</button>'}`}
-    else if(v==='juego'||v==='revisar'){const j=v==='juego';pie='';
-      h=`${j?`<div id="t" class="big" role="timer"></div><div class="bar"><b id="b"></b></div>`:`<h2>Fin del turno</h2><p>${e}: ${aciertos()} de 5, menos ${S.dado} del dado. Corregí si hace falta.</p>`}
-      <div class="fill" style="gap:9px">${S.carta.map((w,i)=>`<button class="w" data-w="${i}" aria-pressed="${!!S.ok[i]}"><i></i><span>${esc(w)}</span></button>`).join('')}</div>
-      ${j?'<button class="alt" id="cortar">Terminar antes</button>':`<button id="ok">${avance()?`Avanzar ${avance()}`:'Quedarse en el lugar'}</button><button class="alt" id="falta">Marcar falta: retroceden una casilla</button>`}`}
+    // Ven la tarjeta quien describe y los equipos contrarios. Los compañeros que adivinan ven solo tiempo y puntaje.
+    if((v==='juego'||v==='revisar')&&!yo&&S.turno===L.mi){pie='';
+      h=`<div class="fill">${v==='juego'?'<h2>Adivinen</h2><div id="t" class="big solo" role="timer"></div><div class="bar"><b id="b"></b></div>':`<h2>Fin del turno de ${e}</h2><div class="die big">${signo(avance())}</div>`}
+      <p style="text-align:center;font-size:22px"><b>${aciertos()} de 5</b> palabras${v==='revisar'?`, menos ${S.dado} del dado`:''}${S.faltas?`, ${nfaltas()}`:''}</p></div>`}
+    else if(v==='juego'||v==='revisar'){const j=v==='juego',a=avance();pie='';
+      h=`${j?`${yo?'':`<p>Juega ${e}. No digan las palabras en voz alta.</p>`}<div id="t" class="big" role="timer"></div><div class="bar"><b id="b"></b></div>`:`<h2>Fin del turno${yo?'':` de ${e}`}</h2><p>${aciertos()} de 5, menos ${S.dado} del dado${S.faltas?`, menos ${nfaltas()}`:''}: <b>${signo(a)}</b>.${yo?' Corregí si hace falta.':''}</p>`}
+      <div class="fill" style="gap:9px">${S.carta.map((w,i)=>yo?`<button class="w" data-w="${i}" aria-pressed="${!!S.ok[i]}"><i></i><span>${esc(w)}</span></button>`:`<div class="w ve${S.ok[i]?' si':''}"><i></i><span>${esc(w)}</span>${S.ok[i]?'<small>adivinada</small>':''}</div>`).join('')}</div>
+      ${yo?(j?`${local()?control():S.faltas?`<p><b>${nfaltas()}</b>: se restan al final.</p>`:''}<button class="alt" id="cortar">Terminar antes</button>`:`${control()}<button id="ok">${a>0?`Avanzar ${a}`:a<0?`Retroceder ${-a}`:'Quedarse en el lugar'}</button>`):L.ver?(S.faltas?`<p><b>${nfaltas()}</b></p>`:''):control()}`}
     if(v==='mover'){h=`<div class="fill"><h2>${esc(S.msg)}</h2><p>Muevan la ficha de ${e} a la casilla:</p><div class="die big">${n}</div>${yo?`<button id="sig">Pasar el turno</button>`:''}</div>`}
     h=estado()+h+carrera()+(L.ver&&pie?'<button class="alt" id="cambiar">Cambiar de equipo</button>':'')+pie}
   if(v==='fin'&&S)h=`${LOGO}<div class="fill"><h2>Ganó ${esc(S.eq[S.turno])}</h2>${carrera()}${L.ver?'':`<button id="go" ${CORAL}>Jugar la revancha</button>`}<button class="alt" id="dejar">Salir</button></div>${estado()}`;
@@ -237,6 +252,7 @@ app.addEventListener('click',async e=>{
   if(d.w!=null){S.ok[d.w]=!S.ok[d.w];son(S.ok[d.w]?1100:300,.07);if(S.v==='juego'&&S.ok.every(Boolean))cerrar();else cambio();return}
   if(d.ver!=null){L.ver=S.disp[d.ver];L.pide=false;ubicar();save();pintar();return}
   if(d.q){const i=+d.q;[S.eq,S.disp,S.pos].forEach(a=>a.splice(i,1));cambio();return}
+  if(d.f){falta(+d.f);if(!puedo())b.disabled=true;return}
   if(d.m){const[i,x]=d.m.split(',').map(Number);S.pos[i]=Math.min(S.meta-1,Math.max(0,S.pos[i]+x));cambio();return}
   const nombre=()=>{err='';L.nombre=L.nombre.trim()||'Equipo '+azar(['Rayo','Cometa','Flecha','Turbo']);save()};
   switch(b.id){
@@ -249,10 +265,10 @@ app.addEventListener('click',async e=>{
   case'compartir':{const u=location.href.split(/[?#]/)[0]+'?sala='+L.cod;try{if(navigator.share)await navigator.share({title:'Contratiempo',text:'Entrá a la sala '+L.cod+' para jugar o ver el cronómetro',url:u});else{await navigator.clipboard.writeText(u);$('#copiado').textContent='Enlace copiado.'}}catch(x){const c=$('#copiado');if(c&&x.name!=='AbortError')c.textContent=u}break}
   case'go':S.pos=S.eq.map(()=>0);S.turno=Math.floor(Math.random()*S.eq.length);S.dado=null;S.caras={};S.v='turno';cambio();break;
   case'dado':{b.disabled=true;const o=$('#die');o.classList.add('go');let n=0;const k=setInterval(()=>{o.textContent=DADO[n%6];son(400+n*20,.03);if(++n>9){clearInterval(k);S.dado=tirar();vibrar(60);cambio()}},80);break}
-  case'ya':S.carta=tarjeta();S.ok=[0,0,0,0,0];S.hasta=Date.now()+S.seg*1000;S.v='juego';son(900,.2);cambio();break;
+  case'ya':S.carta=tarjeta();S.ok=[0,0,0,0,0];S.faltas=0;S.fids=[];S.fid=Math.random().toString(36).slice(2,8);S.hasta=Date.now()+S.seg*1000;S.v='juego';son(900,.2);cambio();break;
   case'cortar':cerrar();break;
-  case'ok':{const a=avance();mover(a,a?`${S.eq[S.turno]} avanza ${a}`:`${S.eq[S.turno]} se queda en el lugar`);break}
-  case'falta':clearInterval(tick);mover(-1,'Falta: retroceden una casilla');break;
+  case'ok':{const a=avance();mover(a,a>0?`${S.eq[S.turno]} avanza ${a}`:a<0?`${S.eq[S.turno]} retrocede ${-a}`:`${S.eq[S.turno]} se queda en el lugar`);break}
+  
   case'sig':siguiente();break}
 });
 const inv=new URLSearchParams(location.search).get('sala');

@@ -14,7 +14,7 @@ Juego de palabras por equipos para 2 a 4 equipos, con un celular cada uno. Un eq
 1. Un equipo abre la página y toca **Crear sala**.
 2. Comparte el enlace o el código de 6 letras y números. Cada partida genera uno nuevo.
 3. Los otros equipos (hasta 4 en total) tocan **Entrar a la sala** (con el enlace se entra directo), escriben el nombre y tocan **Jugar como equipo**.
-4. Los compañeros también pueden entrar y elegir su equipo para ver el tiempo y el puntaje. La tarjeta se ve solo en el celular que describe.
+4. Los compañeros también pueden entrar y elegir su equipo para ver el tiempo y el puntaje. La tarjeta la ven quien describe y los equipos contrarios.
 
 En Chrome para Android, *Agregar a la pantalla principal* la instala como app.
 El tablero para imprimir está en `tablero.pdf` y es opcional: la app también lleva las posiciones.
