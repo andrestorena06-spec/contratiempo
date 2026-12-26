@@ -1,4 +1,4 @@
-const C='contratiempo-6',F=['./','index.html','app.js','datos.js','mqtt.min.js','peerjs.min.js','manifest.webmanifest','icono-192.png','icono-512.png'];
+const C='contratiempo-7',F=['./','index.html','app.js','datos.js','mqtt.min.js','peerjs.min.js','manifest.webmanifest','icono-192.png','icono-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)));self.skipWaiting()});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('contratiempo-')&&x!==C).map(x=>caches.delete(x)))).then(()=>clients.claim())));
 // Primero la red, para recibir cambios; si no hay internet, la copia guardada.
