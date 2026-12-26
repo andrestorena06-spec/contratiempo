@@ -2,7 +2,7 @@
 // El estado de la partida (S) viaja completo en cada cambio; gana la revisión (rev) más alta.
 {
 const BROKERS=window.BROKERS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://mqtt.eclipseprojects.io:443/mqtt','wss://test.mosquitto.org:8081/mqtt'];
-const VERSION='8', DADO=[0,0,1,1,2,2], MAX=4, PEER=window.PEER||{};
+const VERSION='9', DADO=[0,0,1,1,2,2], MAX=4, PEER=window.PEER||{};
 const RAIZ='contratiempo/v2/', KEY='contratiempo1', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sin 0, O, 1, I ni L, que se confunden
 const valido=c=>c.length===6&&[...c].every(x=>ABC.includes(x));
 function codigo(){for(;;){const c=Array.from(crypto.getRandomValues(new Uint32Array(6)),n=>ABC[n%ABC.length]).join('');if(/[A-Z]/.test(c)&&/[0-9]/.test(c))return c}}
@@ -162,6 +162,13 @@ function tarjeta(){
 }
 const aciertos=()=>S.ok.filter(Boolean).length, avance=()=>Math.max(0,aciertos()-S.dado);
 function mover(d,m){const i=S.turno,a=S.pos[i];S.pos[i]=Math.min(S.meta,Math.max(0,a+d));S.msg=m;S.v=S.pos[i]>=S.meta?'fin':'mover';cambio()}
+// Cada equipo recorre las seis caras en orden sorteado antes de volver a mezclarlas:
+// cada 6 turnos le tocan dos 0, dos 1 y dos 2, sin repetir número al empezar una vuelta nueva.
+function tirar(){
+  S.caras=S.caras||{};const k=S.disp[S.turno]||'local'+S.turno;let c=S.caras[k]||{q:[],u:null};
+  if(!c.q.length){do c.q=mezclar(DADO);while(c.q[0]===c.u)}
+  c.u=c.q.shift();S.caras[k]=c;return c.u;
+}
 function siguiente(){S.turno=(S.turno+1)%S.eq.length;S.dado=null;S.v='turno';cambio()}
 function cerrar(){clearInterval(tick);S.v='revisar';cambio()}
 function reloj(){let ult=null;const f=()=>{
@@ -240,8 +247,8 @@ app.addEventListener('click',async e=>{
   case'uno':nombre();L.cod='';L.mi=0;L.ver='';S=partida([L.nombre,'Equipo rival']);S.turno=Math.floor(Math.random()*2);S.v='turno';L.v='juego';cambio();break;
   case'dejar':if(Date.now()-tocoSalir<5000||L.v!=='juego')salir();else{tocoSalir=Date.now();b.textContent='Tocá otra vez para salir'}break;
   case'compartir':{const u=location.href.split(/[?#]/)[0]+'?sala='+L.cod;try{if(navigator.share)await navigator.share({title:'Contratiempo',text:'Entrá a la sala '+L.cod+' para jugar o ver el cronómetro',url:u});else{await navigator.clipboard.writeText(u);$('#copiado').textContent='Enlace copiado.'}}catch(x){const c=$('#copiado');if(c&&x.name!=='AbortError')c.textContent=u}break}
-  case'go':S.pos=S.eq.map(()=>0);S.turno=Math.floor(Math.random()*S.eq.length);S.dado=null;S.v='turno';cambio();break;
-  case'dado':{b.disabled=true;const o=$('#die');o.classList.add('go');let n=0;const k=setInterval(()=>{o.textContent=DADO[n%6];son(400+n*20,.03);if(++n>9){clearInterval(k);S.dado=azar(DADO);vibrar(60);cambio()}},80);break}
+  case'go':S.pos=S.eq.map(()=>0);S.turno=Math.floor(Math.random()*S.eq.length);S.dado=null;S.caras={};S.v='turno';cambio();break;
+  case'dado':{b.disabled=true;const o=$('#die');o.classList.add('go');let n=0;const k=setInterval(()=>{o.textContent=DADO[n%6];son(400+n*20,.03);if(++n>9){clearInterval(k);S.dado=tirar();vibrar(60);cambio()}},80);break}
   case'ya':S.carta=tarjeta();S.ok=[0,0,0,0,0];S.hasta=Date.now()+S.seg*1000;S.v='juego';son(900,.2);cambio();break;
   case'cortar':cerrar();break;
   case'ok':{const a=avance();mover(a,a?`${S.eq[S.turno]} avanza ${a}`:`${S.eq[S.turno]} se queda en el lugar`);break}
